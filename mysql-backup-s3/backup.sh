@@ -1,6 +1,6 @@
-#! /bin/sh
+#!/bin/sh
 
-set -e
+set -eo pipefail
 
 if [ "${S3_ACCESS_KEY_ID}" == "**None**" ]; then
   echo "Warning: You did not set the S3_ACCESS_KEY_ID environment variable."
@@ -50,8 +50,17 @@ copy_s3 () {
     AWS_ARGS="--endpoint-url ${S3_ENDPOINT}"
   fi
 
-  echo "Uploading ${DEST_FILE} on S3..."
+  if [ "${S3_ENSURE_BUCKET_EXISTS}" != "no" ]; then
+    echo "Ensuring S3 bucket $S3_BUCKET exists"
+    EXISTS_ERR=`aws $AWS_ARGS s3api head-bucket --bucket "$S3_BUCKET" 2>&1 || true`
+    if [[ ! -z "$EXISTS_ERR" ]]; then
+      echo "Bucket $S3_BUCKET not found (or owned by someone else), attempting to create"
+      aws $AWS_ARGS s3api create-bucket --bucket $S3_BUCKET
+    fi
+  fi
 
+  echo "Uploading ${DEST_FILE} on S3..."
+  
   cat $SRC_FILE | aws $AWS_ARGS s3 cp - s3://$S3_BUCKET/$S3_PREFIX/$DEST_FILE
 
   if [ $? != 0 ]; then
@@ -60,6 +69,12 @@ copy_s3 () {
 
   rm $SRC_FILE
 }
+
+# mysqldump extra options
+if [ ! -z "${MYSQLDUMP_EXTRA_OPTIONS}" ]; then
+  MYSQLDUMP_OPTIONS="${MYSQLDUMP_OPTIONS} ${MYSQLDUMP_EXTRA_OPTIONS}"
+fi
+
 # Multi file: yes
 if [ ! -z "$(echo $MULTI_FILES | grep -i -E "(yes|true|1)")" ]; then
   if [ "${MYSQLDUMP_DATABASE}" == "--all-databases" ]; then
